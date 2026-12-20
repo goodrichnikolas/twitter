@@ -191,7 +191,7 @@ def monitor_accounts(api_client, notifier, accounts, recent_minutes, check_inter
 def main():
     """Main monitoring loop"""
     print("=" * 70)
-    print("Twitter/X Recent Post Monitor - TwitterAPI.io")
+    print("Twitter/X Recent Post Monitor")
     print("=" * 70)
 
     # Load configuration
@@ -201,7 +201,11 @@ def main():
         recent_minutes = config['monitoring']['recent_post_minutes']
         bot_token = config['telegram']['bot_token']
         chat_id = config['telegram']['chat_id']
-        api_key = config['api']['key']
+        api_client = TwitterAPIClient.from_config(config)
+
+    except ValueError as e:
+        print(f"Invalid configuration: {e}")
+        return
 
     except KeyError as e:
         print(f"ERROR: Missing configuration: {e}")
@@ -220,7 +224,6 @@ def main():
         return
 
     # Initialize clients
-    api_client = TwitterAPIClient(api_key)
     notifier = TelegramNotifier(bot_token, chat_id)
 
     # Initialize state manager

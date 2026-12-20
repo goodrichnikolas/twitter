@@ -1,19 +1,47 @@
 """
-TwitterAPI.io API Client
+Timeline API client
 Documentation: https://docs.twitterapi.io/
 """
 
-import requests
 import json
+import os
+import time
 from datetime import datetime, timezone
 from typing import Optional, Dict, List
 from pathlib import Path
 
+import requests
+
 
 class TwitterAPIClient:
-    """Client for interacting with TwitterAPI.io"""
+    """Read the first page of a user timeline."""
 
     BASE_URL = "https://api.twitterapi.io"
+
+    @classmethod
+    def from_config(cls, config: Dict):
+        """Select the timeline provider without repurposing api.key."""
+        api = config['api']
+        if not isinstance(api, dict):
+            raise ValueError('Expected an api configuration object')
+        provider = api.get('timeline_provider', 'twitterapi.io')
+        if provider == 'twitterapi.io':
+            return cls(api['key'])
+        if provider != 'blipbird':
+            raise ValueError("Expected api.timeline_provider to be twitterapi.io or blipbird")
+
+        key = os.getenv('BLIPBIRD_API_KEY', '').strip()
+        if not key:
+            raise ValueError("Set BLIPBIRD_API_KEY for timeline polling")
+        interval = config['monitoring']['check_interval_seconds']
+        if type(interval) is not int or interval <= 0:
+            raise ValueError("check_interval_seconds must be a positive integer")
+
+        client = cls(key)
+        client.provider = provider
+        client.BASE_URL = "https://api.blipbird.com"
+        client.poll_interval = interval
+        return client
 
     def _save_response(self, username: str, response_data: Dict):
         """
@@ -42,6 +70,9 @@ class TwitterAPIClient:
             save_responses: Save API responses to jsons/ folder (default: True)
         """
         self.api_key = api_key
+        self.provider = 'twitterapi.io'
+        self.poll_interval = None
+        self._next_poll = 0.0
         self.save_responses = save_responses
         self.session = requests.Session()
         self.session.headers.update({
@@ -79,11 +110,27 @@ class TwitterAPIClient:
         }
 
         try:
-            response = self.session.get(endpoint, params=params, timeout=30)
+            # The monitor loops may immediately start another cycle on an empty page.
+            if self.poll_interval:
+                delay = self._next_poll - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+                self._next_poll = time.monotonic() + self.poll_interval
+
+            response = self.session.get(endpoint, params=params, timeout=30, allow_redirects=False)
+            if 300 <= response.status_code < 400:
+                raise ValueError("Refusing a redirect with the timeline API key")
             response.raise_for_status()
 
             # Get JSON response
             response_data = response.json()
+
+            if self.provider == 'blipbird':
+                if not isinstance(response_data, dict) or response_data.get('status') != 'success':
+                    raise ValueError("Timeline lookup failed")
+                data = response_data.get('data')
+                if not isinstance(data, dict) or not isinstance(data.get('tweets'), list):
+                    raise ValueError("Invalid timeline page")
 
             # Save response to file
             if self.save_responses:
@@ -163,6 +210,8 @@ class TwitterAPIClient:
 
             # Get tweet ID and construct URL
             tweet_id = latest_tweet.get('id')
+            if self.provider == 'blipbird' and not (isinstance(tweet_id, str) and tweet_id.isdigit()):
+                return None
             tweet_url = f"https://x.com/{username}/status/{tweet_id}"
 
             return {

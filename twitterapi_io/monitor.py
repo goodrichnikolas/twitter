@@ -267,18 +267,22 @@ def run_continuous_monitoring(
 def main():
     """Main entry point for the monitor service."""
     print("=" * 70)
-    print("Twitter Monitor - TwitterAPI.io")
+    print("Twitter Monitor")
     print("=" * 70)
     print()
 
     # Load configuration
     try:
         config = load_config()
-        api_key = config['api']['key']
+        api_client = TwitterAPIClient.from_config(config)
         bot_token = config['telegram']['bot_token']
         chat_id = config['telegram']['chat_id']
         recent_minutes = config['monitoring']['recent_post_minutes']
         check_interval = config['monitoring']['check_interval_seconds']
+
+    except ValueError as e:
+        print(f"Invalid configuration: {e}")
+        return
 
     except KeyError as e:
         print(f"❌ Missing configuration: {e}")
@@ -304,20 +308,20 @@ def main():
     print()
 
     # Initialize clients
-    api_client = TwitterAPIClient(api_key)
     notifier = TelegramNotifier(bot_token, chat_id)
 
-    # Test API connection
-    print("Testing API connection...")
-    try:
-        test_result = api_client.get_latest_tweet_info(accounts[0])
-        print(f"✓ API connection successful")
-    except Exception as e:
-        print(f"❌ API connection failed: {e}")
-        print("Please check your API key")
-        return
+    # Avoid a second paid request for the first account on startup.
+    if api_client.provider == 'twitterapi.io':
+        print("Testing API connection...")
+        try:
+            test_result = api_client.get_latest_tweet_info(accounts[0])
+            print(f"✓ API connection successful")
+        except Exception as e:
+            print(f"❌ API connection failed: {e}")
+            print("Please check your API key")
+            return
 
-    print()
+        print()
 
     # Start monitoring
     run_continuous_monitoring(
