@@ -27,7 +27,7 @@ pip install -r requirements.txt
 
 ### 3. Configure the System
 
-Edit `config.json`:
+Edit `config.json`. For timeline polling, read the [provider settings](#timeline-polling-after-the-shutdown) before adding a key.
 
 ```json
 {
@@ -111,14 +111,14 @@ python post_monitor.py
 
 That's it! The script will:
 - Load accounts from `accounts.csv`
-- Check each account every 2 minutes via API
+- Check accounts one at a time via API
 - Parse the timestamp of their most recent post
 - Only notify you if the post is under 10 minutes old
 - Keep running until you stop it (Ctrl+C)
 
 ### How It Works
 
-1. Every 2 minutes (configurable), the script checks each account via API
+1. The script cycles through eligible accounts in order
 2. For each account, it:
    - Fetches their most recent posts via API
    - Checks the timestamp
@@ -148,9 +148,26 @@ This approach minimizes notifications - you only get alerted for truly recent po
 
 ### `config.json` Settings
 
-- `check_interval_seconds` - How often to check all accounts (120 = 2 minutes)
+- `check_interval_seconds` - Interval in seconds between account checks (120 = 2 minutes)
 - `recent_post_minutes` - Only notify for posts this recent (10 = last 10 minutes)
-- `api.key` - Your API key for the Twitter/X API service
+- `api.key` - Legacy TwitterAPI.io key. This service has shut down (HTTP 410).
+
+### Timeline polling after the shutdown
+
+For `post_monitor.py` and `monitor.py`, set `"timeline_provider": "blipbird"`
+inside the existing `api` object in `config.json`. Set `BLIPBIRD_API_KEY` in
+the monitor's environment. The key alone does not switch providers. Keep it
+out of `api.key`, which other scripts still send to the retired service.
+
+Set `monitoring.check_interval_seconds` to a positive integer. In this mode
+it spaces requests across accounts and cycles in one process, even after
+empty results or errors. Each poll reads one paid page for one account.
+Only the newest non-pinned post is checked. Empty results incur a minimum
+charge and more frequent polling costs more. Run only one monitor.
+
+Advanced search and following-list scripts are unchanged. To stop paid
+polling, stop the monitor and remove `timeline_provider` and the environment
+variable. The original provider remains unavailable.
 
 ### `accounts.txt` Format
 
@@ -190,7 +207,7 @@ You remain in control and manually choose when/how to respond to posts.
 - Make sure there are no typos in usernames
 
 **"API key not found"**
-- Add your API key to `config.json` in the `api` section
+- Check the selected timeline provider and its [key setting](#timeline-polling-after-the-shutdown)
 - Make sure the key is valid and has necessary permissions
 
 **"API rate limit exceeded"**
